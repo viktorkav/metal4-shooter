@@ -1089,8 +1089,8 @@ final class Game {
             r.draw(g.range("ship"), model: model, color: simd_float4(1, 1, 1, 1), flash: blinkFlash)
             // Brilho dos motores: presos à matriz da nave (acompanham roll/banking).
             let glowPulse = 1 + 0.2 * sin(time * 31)
-            for side: Float in [-1.15, 1.15] {
-                let gm = model * simd_float4x4.translation(simd_float3(side, 0, -2.35))
+            for anchor in PlayerShipAsset.engineAnchors {
+                let gm = model * simd_float4x4.translation(anchor)
                     * simd_float4x4.scale(simd_float3(0.55, 0.55, 1.0) * glowPulse)
                 r.draw(g.range("engineGlow"), model: gm, color: simd_float4(0.4, 0.7, 1, 1), emissive: 1.2, noFog: true, alpha: 0.55, additive: true)
             }

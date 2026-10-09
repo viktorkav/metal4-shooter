@@ -1,6 +1,7 @@
 import Foundation
 import AppKit
 import Metal
+import MetalKit
 import QuartzCore
 import simd
 
@@ -77,6 +78,9 @@ final class Renderer {
     private var bloomA: MTLTexture?
     private var bloomB: MTLTexture?
     private var linearSampler: MTLSamplerState?
+    private let materialSampler: MTLSamplerState
+    private let shipTexture: MTLTexture
+    private let whiteTexture: MTLTexture
     private let brightPSO: MTLRenderPipelineState
     private let blurHPSO: MTLRenderPipelineState
     private let blurVPSO: MTLRenderPipelineState
@@ -204,10 +208,42 @@ final class Renderer {
         depthNoWrite = dnw
         depthAlways = da
 
-        buildMeshes()
+        let ship: PlayerShipAsset
+        do {
+            ship = try PlayerShipAsset.load()
+            shipTexture = try MTKTextureLoader(device: device).newTexture(data: ship.baseColorImage, options: [
+                .SRGB: true,
+                .origin: MTKTextureLoader.Origin.topLeft,
+                .generateMipmaps: true,
+                .textureUsage: MTLTextureUsage.shaderRead.rawValue
+            ])
+            shipTexture.label = "PlayerShipAlbedo"
+        } catch {
+            NSLog("Falha ao carregar a nave: \(error.localizedDescription)")
+            return nil
+        }
+        let whiteDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm_srgb, width: 1, height: 1, mipmapped: false)
+        whiteDesc.storageMode = .shared
+        whiteDesc.usage = .shaderRead
+        guard let white = device.makeTexture(descriptor: whiteDesc) else { return nil }
+        var whitePixel: UInt32 = .max
+        white.replace(region: MTLRegionMake2D(0, 0, 1, 1), mipmapLevel: 0, withBytes: &whitePixel, bytesPerRow: 4)
+        white.label = "UntexturedWhite"
+        whiteTexture = white
+        let materialSD = MTLSamplerDescriptor()
+        materialSD.minFilter = .linear
+        materialSD.magFilter = .linear
+        materialSD.mipFilter = .linear
+        materialSD.sAddressMode = .repeat
+        materialSD.tAddressMode = .repeat
+        materialSD.supportArgumentBuffers = true
+        guard let materialSmp = device.makeSamplerState(descriptor: materialSD) else { return nil }
+        materialSampler = materialSmp
+
+        buildMeshes(ship: ship)
         geometry.upload(device: device)
 
-        residencySet.addAllocations([geometry.vertexBuffer!, geometry.indexBuffer!, fub, dub])
+        residencySet.addAllocations([geometry.vertexBuffer!, geometry.indexBuffer!, fub, dub, shipTexture, whiteTexture])
         residencySet.commit()
         queue.addResidencySet(residencySet)
 
@@ -230,64 +266,17 @@ final class Renderer {
             table.setAddress(dub.gpuAddress + UInt64(slot * Self.drawStride * Self.maxDrawsPerFrame), index: 2)
             table.setAddress(geometry.indexBuffer.gpuAddress, index: 3)
             if let smp = linearSampler { table.setSamplerState(smp.gpuResourceID, index: 0) }
+            table.setSamplerState(materialSampler.gpuResourceID, index: 1)
+            table.setTexture(whiteTexture.gpuResourceID, index: 2)
             argumentTables.append(table)
         }
     }
 
-    private func buildMeshes() {
+    private func buildMeshes(ship: PlayerShipAsset) {
         let g = geometry
         g.addMesh("terrain") { b in Game.buildTerrain(into: b) }
-        // Nave do jogador: fuselagem loft multi-seção, asas varridas, naceles e canhões.
-        g.addMesh("ship") { b in
-            let hull = simd_float4(0.80, 0.82, 0.87, 1)
-            let dark = simd_float4(0.22, 0.24, 0.30, 1)
-            let accent = simd_float4(0.82, 0.22, 0.16, 1)
-            let glass = simd_float4(0.10, 0.16, 0.28, 1)
-            // Fuselagem (7 seções, nariz afunilado)
-            b.loft(sections: [
-                simd_float4(-1.9, 0.34, 0.24, -0.02),
-                simd_float4(-1.4, 0.62, 0.40, 0.00),
-                simd_float4(-0.4, 0.66, 0.42, 0.05),
-                simd_float4(0.6, 0.55, 0.36, 0.08),
-                simd_float4(1.5, 0.34, 0.24, 0.10),
-                simd_float4(2.3, 0.12, 0.10, 0.10),
-                simd_float4(2.9, 0.02, 0.02, 0.10),
-            ], color: hull)
-            // Canopy (vidro escuro sobre o dorso)
-            b.loft(sections: [
-                simd_float4(-0.3, 0.26, 0.20, 0.48),
-                simd_float4(0.5, 0.22, 0.18, 0.52),
-                simd_float4(1.1, 0.06, 0.06, 0.40),
-            ], color: glass)
-            // Asas varridas com espessura + pontas vermelhas
-            b.wing(root: simd_float3(-0.55, 0.05, 0.7), tip: simd_float3(-3.5, 0.18, -1.3), chordRoot: 2.1, chordTip: 0.7, thick: 0.09, color: hull)
-            b.wing(root: simd_float3(0.55, 0.05, 0.7), tip: simd_float3(3.5, 0.18, -1.3), chordRoot: 2.1, chordTip: 0.7, thick: 0.09, color: hull)
-            b.box(center: [-3.35, 0.18, -1.5], half: [0.28, 0.12, 0.5], color: accent)
-            b.box(center: [3.35, 0.18, -1.5], half: [0.28, 0.12, 0.5], color: accent)
-            // Canhões nas asas
-            b.prismZ(center: [-2.6, 0.18, -0.9], radius: 0.10, length: 1.6, sides: 8, color: dark)
-            b.prismZ(center: [2.6, 0.18, -0.9], radius: 0.10, length: 1.6, sides: 8, color: dark)
-            // Naceles dos motores (esq/dir) + anéis de exaustão
-            b.loft(sections: [
-                simd_float4(-2.1, 0.30, 0.26, 0.0),
-                simd_float4(-1.0, 0.34, 0.28, 0.0),
-                simd_float4(-0.2, 0.24, 0.20, 0.0),
-            ], color: dark, xOff: -1.15)
-            b.loft(sections: [
-                simd_float4(-2.1, 0.30, 0.26, 0.0),
-                simd_float4(-1.0, 0.34, 0.28, 0.0),
-                simd_float4(-0.2, 0.24, 0.20, 0.0),
-            ], color: dark, xOff: 1.15)
-            b.prismZ(center: [-1.15, 0, -2.05], radius: 0.30, length: 0.25, sides: 10, color: accent)
-            b.prismZ(center: [1.15, 0, -2.05], radius: 0.30, length: 0.25, sides: 10, color: accent)
-            // Bloco do motor (traseira escura)
-            b.box(center: [0, 0, -1.95], half: [0.33, 0.22, 0.18], color: dark)
-            // Estabilizadores verticais (placas)
-            for sx: Float in [-0.5, 0.5] {
-                b.quad(simd_float3(sx, 0.35, -1.2), simd_float3(sx, 0.35, -2.3), simd_float3(sx, 1.0, -2.3), simd_float3(sx, 0.9, -1.5), color: accent)
-                b.quad(simd_float3(sx + 0.06 * (sx > 0 ? 1 : -1), 0.9, -1.5), simd_float3(sx + 0.06 * (sx > 0 ? 1 : -1), 1.0, -2.3), simd_float3(sx + 0.06 * (sx > 0 ? 1 : -1), 0.35, -2.3), simd_float3(sx + 0.06 * (sx > 0 ? 1 : -1), 0.35, -1.2), color: accent)
-            }
-        }
+        // Tripo GLB, normalizado uma vez para 6,3 de comprimento e pivô no casco.
+        g.addMesh("ship", vertices: ship.vertices, indices: ship.indices, textured: true)
         // Caça inimigo (dart angular com cockpit e asas varridas).
         g.addMesh("fighter") { b in
             let hull = simd_float4(0.30, 0.31, 0.36, 1)
@@ -719,6 +708,7 @@ final class Renderer {
             let idx = startIndex + i
             memcpy(drawBase + idx * Self.drawStride, &du, MemoryLayout<DrawUniforms>.size)
             table.setAddress(drawBaseAddr + UInt64(idx * Self.drawStride), index: 2)
+            table.setTexture((item.mesh.textured ? shipTexture : whiteTexture).gpuResourceID, index: 2)
             enc.drawPrimitives(primitiveType: .triangle,
                                vertexStart: item.mesh.firstIndex,
                                vertexCount: item.mesh.indexCount)

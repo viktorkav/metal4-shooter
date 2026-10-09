@@ -6,11 +6,13 @@ struct MeshVertex {
     var p: simd_float4 // xyz usados, w ignorado (alinhamento idêntico ao MSL)
     var n: simd_float4
     var c: simd_float4
+    var uv: simd_float4 = .zero // xy = TEXCOORD_0; explicit 64-byte Swift/MSL stride
 }
 
 struct MeshRange {
     var firstIndex: Int
     var indexCount: Int
+    var textured: Bool = false
 }
 
 /// Constrói vértices com normais por face (visual flat-shaded, estilo N64 moderno).
@@ -215,11 +217,16 @@ final class GeometryStore {
     func addMesh(_ name: String, _ build: (MeshBuilder) -> Void) -> MeshRange {
         let b = MeshBuilder()
         build(b)
+        return addMesh(name, vertices: b.verts, indices: b.indices)
+    }
+
+    @discardableResult
+    func addMesh(_ name: String, vertices: [MeshVertex], indices meshIndices: [UInt32], textured: Bool = false) -> MeshRange {
         let start = indices.count
         let base = UInt32(verts.count)
-        verts.append(contentsOf: b.verts)
-        indices.append(contentsOf: b.indices.map { $0 + base })
-        let r = MeshRange(firstIndex: start, indexCount: b.indices.count)
+        verts.append(contentsOf: vertices)
+        indices.append(contentsOf: meshIndices.map { $0 + base })
+        let r = MeshRange(firstIndex: start, indexCount: meshIndices.count, textured: textured)
         ranges[name] = r
         return r
     }

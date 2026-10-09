@@ -5,10 +5,12 @@ cd "$(dirname "$0")"
 
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode-beta.app}"
 swift build "$@"
+BUILD_DIR=$(swift build "$@" --show-bin-path)
 
 APP=StarFox.app
-mkdir -p "$APP/Contents/MacOS"
-cp .build/debug/StarFox "$APP/Contents/MacOS/StarFox"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp "$BUILD_DIR/StarFox" "$APP/Contents/MacOS/StarFox"
+ditto "$BUILD_DIR/StarFox_StarFox.bundle" "$APP/Contents/Resources/StarFox_StarFox.bundle"
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

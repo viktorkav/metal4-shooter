@@ -2,11 +2,12 @@ let shaderSource = #"""
 #include <metal_stdlib>
 using namespace metal;
 
-// Layout espelha MeshVertex em Swift (48 bytes).
+// Layout espelha MeshVertex em Swift (64 bytes).
 struct Vertex {
     float4 p;
     float4 n;
     float4 c;
+    float4 uv;
 };
 
 struct FrameUniforms {
@@ -55,6 +56,7 @@ struct VOut {
     float3 normal;
     float4 vColor;
     float viewDist;
+    float2 uv;
 };
 
 vertex VOut vs_scene(uint vid [[vertex_id]],
@@ -70,6 +72,7 @@ vertex VOut vs_scene(uint vid [[vertex_id]],
     o.normal = (d.model * float4(v.n.xyz, 0.0)).xyz;
     o.vColor = v.c;
     o.viewDist = length(w.xyz - f.cameraPos_time.xyz);
+    o.uv = v.uv.xy;
     return o;
 }
 
@@ -77,7 +80,9 @@ fragment float4 fs_scene(VOut in [[stage_in]],
                          constant FrameUniforms& f [[buffer(1)]],
                          constant DrawUniforms& d [[buffer(2)]],
                          texture2d<float> shadowTex [[texture(1)]],
-                         sampler smp [[sampler(0)]]) {
+                         texture2d<float> baseColorTex [[texture(2)]],
+                         sampler smp [[sampler(0)]],
+                         sampler materialSampler [[sampler(1)]]) {
     float3 N = in.normal / max(length(in.normal), 1e-4);
     float3 L = normalize(-f.lightDir_resX.xyz);
     float3 Vv = f.cameraPos_time.xyz - in.worldPos;
@@ -106,7 +111,8 @@ fragment float4 fs_scene(VOut in [[stage_in]],
     }
     float hemi = N.y * 0.5 + 0.5;
     float3 amb = mix(float3(0.20, 0.18, 0.26), float3(0.38, 0.42, 0.55), hemi);
-    float3 base = d.baseColor.rgb * in.vColor.rgb;
+    float4 albedo = baseColorTex.sample(materialSampler, in.uv);
+    float3 base = d.baseColor.rgb * in.vColor.rgb * albedo.rgb;
 
     // Micro-detalhe procedural (terreno/rocha) — textura gerada no shader.
     float det = vnoise(in.worldPos * float3(0.35, 0.35, 0.35)) * 0.6
@@ -130,7 +136,7 @@ fragment float4 fs_scene(VOut in [[stage_in]],
     lit = mix(lit, f.fogColor_density.rgb, clamp(fogF, 0.0, 1.0));
     // Higienização anti-NaN: um pixel NaN viraria um bloco preto após o bloom.
     if (any(isnan(lit)) || any(isinf(lit))) { lit = float3(0.02, 0.02, 0.05); }
-    return float4(lit, d.baseColor.a * in.vColor.a * d.params.w);
+    return float4(lit, d.baseColor.a * in.vColor.a * albedo.a * d.params.w);
 }
 
 // ---------------- Shadow map (depth-only) ----------------

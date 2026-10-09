@@ -8,7 +8,9 @@ let package = Package(
         .executableTarget(
             name: "StarFox",
             path: "Sources/StarFox",
+            resources: [.copy("Resources/Ships")],
             swiftSettings: [.swiftLanguageMode(.v5)]
-        )
+        ),
+        .testTarget(name: "StarFoxTests", dependencies: ["StarFox"])
     ]
 )
