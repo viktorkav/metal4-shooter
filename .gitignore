@@ -1,2 +1,7 @@
 .build/
 *.app
+.swiftpm/
+.DS_Store
+.env
+.env.*
+*.ppm
