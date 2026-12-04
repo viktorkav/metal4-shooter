@@ -1,5 +1,7 @@
 # Metal 4 Shooter — Star Kimi K3
 
+> Faz parte da [base de IA do ViktorKav](https://github.com/viktorkav/ia), com prompts, skills e projetos inteiros para usar como ponto de partida.
+
 Shooter de nave para macOS do canal [ViktorKav](https://www.youtube.com/@vkav), escrito em Swift com renderer nativo em Metal 4. Tem cenário procedural, esquadrões de inimigos, tiros, barrel roll e um chefe.
 
 O jogo nasceu no experimento com o Kimi K3. Esta versão inclui a nave criada no Tripo Smart Mesh P2.0 e a integração feita com o GPT-6 Astra na sessão de 09/10/2026, para o vídeo **“Tripo: pedi uma nave pra colocar no meu jogo”**.
